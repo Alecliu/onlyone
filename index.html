@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>女神擂台 V8.1 (電腦除錯版)</title>
+    
+    <!-- 引入 React 核心 -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- 引入 Babel (將 JSX 轉為 JS) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        body { 
+            background-color: #050505; 
+            color: white; 
+            overscroll-behavior: none;
+            user-select: none;
+            font-family: "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, sans-serif;
+            overflow: hidden;
+        }
+        .img-body-focus { object-fit: cover; object-position: top center; }
+        @keyframes scan { 0% { top: 0%; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
+        .scan-line { position: absolute; left: 0; width: 100%; height: 2px; background: #ef4444; box-shadow: 0 0 10px #ef4444; animation: scan 1.5s linear infinite; }
+        @keyframes glitch { 0% { border-color: #a855f7; transform: translate(0); } 20% { border-color: #ec4899; transform: translate(-2px, 2px); } 40% { border-color: #a855f7; transform: translate(-2px, -2px); } 60% { border-color: #ec4899; transform: translate(2px, 2px); } 80% { border-color: #a855f7; transform: translate(2px, -2px); } 100% { border-color: #ec4899; transform: translate(0); } }
+        .chaos-border { animation: glitch 0.3s infinite; border-width: 4px; }
+        
+        /* 錯誤訊息樣式 */
+        #error-display {
+            display: none;
+            position: fixed;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 0, 0, 0.9);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            z-index: 9999;
+            text-align: center;
+            max-width: 80%;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 錯誤顯示區 -->
+    <div id="error-display"></div>
+
+    <!-- 根節點：加入載入文字，如果 React 成功啟動，這行字會消失 -->
+    <div id="root" style="display:flex; justify-content:center; align-items:center; height:100vh; color:#666;">
+        正在啟動遊戲資源...<br>如果長時間停留在此，請按 F12 查看 Console 錯誤。
+    </div>
+
+    <script>
+        // 全局錯誤攔截
+        window.onerror = function(message, source, lineno, colno, error) {
+            const display = document.getElementById('error-display');
+            display.style.display = 'block';
+            display.innerHTML = `
+                <h3 style="font-size:20px; font-weight:bold; margin-bottom:10px;">⚠️ 遊戲發生錯誤</h3>
+                <p>${message}</p>
+                <p style="font-size:12px; margin-top:10px;">Line: ${lineno}</p>
+                <button onclick="location.reload()" style="margin-top:15px; padding:5px 15px; color:black;">重新整理</button>
+            `;
+        };
+    </script>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        const playSound = (type) => {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                const ctx = new AudioContext();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                if (type === 'click') {
+                    osc.frequency.setValueAtTime(800, ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(300, ctx.currentTime + 0.1);
+                    gain.gain.setValueAtTime(0.1, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
+                } else if (type === 'match') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(100, ctx.currentTime);
+                    osc.frequency.linearRampToValueAtTime(50, ctx.currentTime + 0.3);
+                    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.3);
+                } else if (type === 'chaos') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(400, ctx.currentTime);
+                    osc.frequency.linearRampToValueAtTime(800, ctx.currentTime + 0.1);
+                    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.2);
+                }
+                osc.start();
+                osc.stop(ctx.currentTime + 0.3);
+            } catch (e) {}
+        };
+
+        const createDB = () => {
+            let idCounter = 1;
+            const db = [];
+            const addGroup = (names, baseTags, category, searchSuffix) => {
+                names.forEach(item => {
+                    let displayName = item;
+                    let searchName = item;
+                    if (typeof item === 'object') {
+                        displayName = item.name;
+                        searchName = item.search;
+                    }
+                    const kw = searchSuffix ? `${searchName} ${searchSuffix}` : searchName;
+                    db.push({
+                        id: idCounter++,
+                        name: displayName,
+                        keyword: kw,
+                        category: category,
+                        tags: [...baseTags, category]
+                    });
+                });
+            };
+
+            const kpopTags = ['KR', 'Idol'];
+            addGroup(["Jisoo", "Jennie", "Rosé", "Lisa"], kpopTags, "Blackpink", "Blackpink");
+            addGroup(["Tzuyu", "Sana", "Momo", "Nayeon", "Jihyo", "Mina", "Dahyun", "Chaeyoung", "Jeongyeon"], kpopTags, "Twice", "Twice");
+            addGroup(["Karina", "Winter", "Ningning", "Giselle"], kpopTags, "aespa", "aespa");
+            addGroup(["Wonyoung", "Yujin", "Rei", "Liz", "Leeseo", "Gaeul"], kpopTags, "IVE", "IVE");
+            addGroup(["Minji", "Hanni", "Danielle", "Haerin", "Hyein"], kpopTags, "NewJeans", "NewJeans");
+            addGroup(["Chaewon", "Sakura", "Kazuha", "Yunjin", "Eunchae"], kpopTags, "Le Sserafim", "Le Sserafim");
+            addGroup(["Shuhua", "Miyeon", "Minnie", "Yuqi", "Soyeon"], kpopTags, "(G)I-DLE", "G-IDLE");
+            addGroup(["Yuna", "Ryujin", "Yeji", "Lia", "Chaeryeong"], kpopTags, "ITZY", "ITZY");
+            addGroup(["Irene", "Seulgi", "Joy", "Wendy", "Yeri"], kpopTags, "Red Velvet", "Red Velvet");
+            addGroup(["Sullyoon", "Kyujin", "Jiwoo", "Bae", "Haewon", "Lily"], kpopTags, "NMIXX", "NMIXX");
+            addGroup(["Taeyeon", "Yoona"], kpopTags, "SNSD", "Girls Generation");
+            addGroup(["IU", "Somi", "Chungha", "Sunmi", "Hyuna", "Kwon Eunbi", "Jessi", "Hwasa", "BIBI"], kpopTags, "K-Solo", "K-pop singer");
+
+            const twTags = ['TW', 'Cheerleader'];
+            addGroup(["林襄", "李多慧", "Yuri 陳怡叡", "峮峮", "籃籃", "孟潔", "林穎樂", "菲菲", "若潼", "琳妲"], twTags, "Rakuten", "Rakuten Girls");
+            addGroup(["一粒", "安芝儇", "Mingo", "李雅英", "邊荷律", "趙娟週", "南珉貞"], twTags, "Fubon/WS", "cheerleader");
+            addGroup(["短今", "希希", "凱蒂", "波波", "貴貴", "裙裙", "Peggy"], twTags, "Passion Sisters", "Passion Sisters");
+            addGroup(["慈妹", "丹丹", "秀秀子", "潔米", "檸檬"], twTags, "Fubon Angels", "Fubon Angels");
+            addGroup(["瑟七", "Yuki", "Mina", "賴可", "小映"], twTags, "UniGirls/Dragons", "cheerleader");
+
+            const influencerTags = ['TW', 'Influencer'];
+            addGroup(["奎丁", "貝莉莓", "赤鬼伯伯", "依渟", "阿部瑪利亞", "黑嘉嘉", "美麗妄娜", "蕾菈", "艾瑞絲", "瑀熙", "本本", "泱泱", "溫妮", "千千", "滴妹", "白癡公主", "咪妃", "解婕翎"], influencerTags, "YouTuber", "YouTuber taiwan");
+            addGroup(["Alita", "Bella", "Chani", "Nene", "Sunny"], ['TW', 'Swag', 'Sexy'], "Swag", "Swag model");
+
+            const avTags = ['JP', 'AV', 'Sexy'];
+            const avStars = [
+                { name: "三上悠亞", search: "Mikami Yua" }, { name: "深田詠美", search: "Fukada Eimi" }, { name: "河北彩伽", search: "Kawakita Saika" }, { name: "波多野結衣", search: "Hatano Yui" }, { name: "桃乃木香奈", search: "Momonogi Kana" }, { name: "小宵虎南", search: "Koyoi Konan" }, { name: "涼森玲夢", search: "Suzumori Remu" }, { name: "相澤南", search: "Aizawa Minami" }, { name: "伊藤舞雪", search: "Ito Mayuki" }, { name: "櫻空桃", search: "Sakura Momo" }, { name: "七澤米亞", search: "Nanasawa Mia" }, { name: "八掛海", search: "Yatsugake Umi" }, { name: "石川澪", search: "Ishikawa Mio" }, { name: "山岸逢花", search: "Yamagishi Aika" }, { name: "天童和", search: "Tendo Nagomi" }, { name: "楓花戀", search: "Kaede Karen" }, { name: "天使萌", search: "Amatsuka Moe" }, { name: "葵司", search: "Aoi Tsukasa" }, { name: "橋本有菜", search: "Hashimoto Arina" }, { name: "高橋聖子", search: "Takahashi Shoko" }, { name: "吉高寧寧", search: "Yoshitaka Nene" }, { name: "戶田真琴", search: "Toda Makoto" }, { name: "安齋拉拉", search: "Anzai Lala" }, { name: "神宮寺奈緒", search: "Jinguji Nao" }, { name: "希島愛理", search: "Kijima Airi" }, { name: "miru", search: "Miru" }, { name: "美谷朱里", search: "Mitani Akari" }, { name: "唯井真尋", search: "Iwai Mahiro" }, { name: "小野六花", search: "Ono Rikka" }
+            ];
+            addGroup(avStars, avTags, "暗黑女神", "JAV gravure idol");
+            
+            const gravureStars = [
+                { name: "Enako", search: "Enako" }, { name: "伊織萌", search: "Iori Moe" }, { name: "天木純", search: "Amaki Jun" }, { name: "篠崎愛", search: "Shinozaki Ai" }, { name: "雪平莉左", search: "Yukihira Risa" }, { name: "森咲智美", search: "Morisaki Tomomi" }, { name: "東雲海", search: "Shinonome Umi" }, { name: "林夢", search: "Hayashi Yume" }, { name: "桃月梨子", search: "Nashiko Momotsuki" }, { name: "長澤茉里奈", search: "Nagasawa Marina" }
+            ];
+            addGroup(gravureStars, ['JP', 'Model', 'Sexy'], "寫真女星", "gravure idol bikini");
+
+            const westTags = ['US', 'Sexy'];
+            const phStars = [
+                { name: "Mia Khalifa", search: "Mia Khalifa" }, { name: "Riley Reid", search: "Riley Reid" }, { name: "Lana Rhoades", search: "Lana Rhoades" }, { name: "Abella Danger", search: "Abella Danger" }, { name: "Angela White", search: "Angela White" }, { name: "Sasha Grey", search: "Sasha Grey" }, { name: "Eva Elfie", search: "Eva Elfie" }, { name: "Lena Paul", search: "Lena Paul" }, { name: "Emily Willis", search: "Emily Willis" }
+            ];
+            addGroup(phStars, ['US', 'Pornstar'], "Pornhub Star", "model photoshoot"); 
+            addGroup(["Amouranth", "Belle Delphine", "Corinna Kopf", "HongKongDoll", "Pokimane", "Valkyrae", "Alinity", "SSniperWolf"], ['US', 'Streamer'], "Streamer/OF", "influencer instagram");
+            addGroup(["Charli D'Amelio", "Addison Rae", "Bella Poarch", "Dixie D'Amelio", "Loren Gray"], ['US', 'TikTok'], "TikTok Star", "TikTok");
+            addGroup(["Kendall Jenner", "Kylie Jenner", "Kim Kardashian", "Bella Hadid", "Gigi Hadid", "Hailey Bieber", "Emily Ratajkowski"], ['US', 'Model'], "Supermodel", "fashion model");
+
+            const actTags = ['Asian', 'Actress'];
+            addGroup(["曾莞婷", "韓瑜", "高宇蓁", "白家綺", "蘇晏霈", "陳子玄", "王宇婕", "李燕", "張家瑋", "王瞳", "許瑋甯", "林心如", "賈靜雯", "張鈞甯", "林依晨", "桂綸鎂", "陳妍希", "郭雪芙", "王淨"], ['TW', 'Actress'], "台劇女神", "taiwan actress event");
+            const cnStars = [
+                { name: "迪麗熱巴", search: "Dilraba Dilmurat" }, { name: "楊冪", search: "Yang Mi" }, { name: "趙露思", search: "Zhao Lusi" }, { name: "白鹿", search: "Bai Lu" }, { name: "虞書欣", search: "Esther Yu" }, { name: "劉亦菲", search: "Liu Yifei" }, { name: "鞠婧禕", search: "Ju Jingyi" }, { name: "楊紫", search: "Yang Zi" }, { name: "唐嫣", search: "Tiffany Tang" }, { name: "劉詩詩", search: "Liu Shishi" }, { name: "古力娜扎", search: "Gulnazar" }, { name: "Angelababy", search: "Angelababy" }, { name: "程瀟", search: "Cheng Xiao" }, { name: "周也", search: "Zhou Ye" }, { name: "關曉彤", search: "Guan Xiaotong" }
+            ];
+            addGroup(cnStars, ['CN', 'Actress'], "陸劇女神", "chinese actress fashion");
+            const jpStars = [
+                { name: "新垣結衣", search: "Aragaki Yui" }, { name: "石原聰美", search: "Ishihara Satomi" }, { name: "橋本環奈", search: "Hashimoto Kanna" }, { name: "長澤雅美", search: "Nagasawa Masami" }, { name: "有村架純", search: "Arimura Kasumi" }, { name: "吉岡里帆", search: "Yoshioka Riho" }, { name: "今田美櫻", search: "Imada Mio" }, { name: "廣瀨鈴", search: "Suzu Hirose" }, { name: "濱邊美波", search: "Hamabe Minami" }, { name: "小松菜奈", search: "Komatsu Nana" }, { name: "綾瀨遙", search: "Ayase Haruka" }, { name: "深田恭子", search: "Fukada Kyoko" }
+            ];
+            addGroup(jpStars, ['JP', 'Actress'], "日劇女神", "japanese actress");
+            const krStars = [
+                { name: "宋慧喬", search: "Song Hye-kyo" }, { name: "孫藝珍", search: "Son Ye-jin" }, { name: "全智賢", search: "Jun Ji-hyun" }, { name: "金泰梨", search: "Kim Tae-ri" }, { name: "韓韶禧", search: "Han So-hee" }, { name: "秀智", search: "Bae Suzy" }, { name: "朴敏英", search: "Park Min-young" }, { name: "朴信惠", search: "Park Shin-hye" }, { name: "金智媛", search: "Kim Ji-won" }, { name: "李聖經", search: "Lee Sung-kyung" }, { name: "朴寶英", search: "Park Bo-young" }, { name: "IU", search: "IU" }, { name: "金裕貞", search: "Kim Yoo-jung" }, { name: "金高銀", search: "Kim Go-eun" }, { name: "高允貞", search: "Go Yoon-jung" }
+            ];
+            addGroup(krStars, ['KR', 'Actress'], "韓劇女神", "korean actress fashion");
+            addGroup(["Taylor Swift", "Ariana Grande", "Dua Lipa", "Billie Eilish", "Selena Gomez", "Katy Perry", "Rihanna", "Beyonce", "Shakira", "Olivia Rodrigo", "Sabrina Carpenter", "Miley Cyrus", "Lady Gaga"], ['US', 'Singer'], "歐美歌手", "singer red carpet");
+            addGroup(["G.E.M. 鄧紫棋", "蔡依林", "王心凌", "田馥甄", "A-Lin", "張韶涵", "楊丞琳"], ['TW', 'CN', 'Singer'], "華語天后", "singer concert");
+            return db; 
+        };
+
+        const FULL_DB = createDB();
+
+        const getImageUrl = (data) => {
+            const negative = " -logo -icon -vector -clipart -drawing -sketch -anime -cartoon -art -collage -comparison -wallpaper -news";
+            let base = " solo single";
+            let specific = " portrait"; 
+            if (data.category.includes("啦啦隊")) {
+                specific = " taiwan cheerleader uniform full body"; 
+            } else if (data.category.includes("K-Pop") || data.category.includes("Idol")) {
+                specific = " stage outfit performance full body";
+            } else if (data.category.includes("暗黑") || data.category.includes("寫真") || data.category.includes("Sexy")) {
+                specific = " gravure full body standing curvy model";
+            } else if (data.category.includes("Model") || data.category.includes("Supermodel")) {
+                specific = " fashion runway full body dress";
+            } else if (data.category.includes("Actress")) {
+                specific = " red carpet dress full body";
+            } else if (data.category.includes("Streamer") || data.category.includes("Influencer")) {
+                specific = " instagram style selfie model";
+            }
+            const query = `${data.keyword} ${base} ${specific} ${negative}`;
+            return `https://tse2.mm.bing.net/th?q=${encodeURIComponent(query)}&w=800&h=800&rs=1&p=0&pid=1.7`;
+        };
+
+        const Icon = ({ type }) => {
+            if (type === 'fire') return <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="text-red-500"><path d="M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67z"/></svg>;
+            if (type === 'target') return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="text-red-500"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>;
+            if (type === 'chaos') return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-purple-400"><path d="M11 15h2v2h-2zm0-8h2v6h-2zm.99-5C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"/></svg>;
+            if (type === 'restart') return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>;
+            if (type === 'trophy') return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8 21h8m-4-9v9m0-9a5 5 0 0 1-5-5V3h10v4a5 5 0 0 1-5 5z"/></svg>;
+            return null;
+        };
+
+        const Card = ({ data, onClick, streak, challengeType, matchedTags }) => {
+            const [imgSrc, setImgSrc] = useState(getImageUrl(data));
+            const [hasError, setHasError] = useState(false);
+            useEffect(() => { setImgSrc(getImageUrl(data)); setHasError(false); }, [data.id]);
+            const handleError = () => {
+                if (!hasError) {
+                    const looseQuery = `${data.keyword} face`;
+                    setImgSrc(`https://tse2.mm.bing.net/th?q=${encodeURIComponent(looseQuery)}&w=600&h=600&rs=1&p=0`);
+                    setHasError(true);
+                }
+            };
+            let bgClass = "bg-gray-800";
+            if(data.category.includes("暗黑")) bgClass = "bg-purple-900";
+            else if(data.category.includes("啦啦隊")) bgClass = "bg-orange-800";
+            else if(data.category.includes("K-Pop")) bgClass = "bg-pink-900";
+            else if(data.category.includes("台劇")) bgClass = "bg-green-900";
+            else if(data.category.includes("陸劇")) bgClass = "bg-red-900";
+            let borderClass = "border-r-2 border-black last:border-r-0";
+            if (challengeType === 'nemesis') borderClass = "border-4 border-red-600";
+            if (challengeType === 'chaos') borderClass = "chaos-border";
+
+            return (
+                <div className={`relative flex-1 h-full cursor-pointer overflow-hidden group ${bgClass} ${borderClass}`} 
+                     onClick={() => { playSound('click'); onClick(data); }}>
+                    {challengeType === 'nemesis' && <div className="scan-line z-20"></div>}
+                    <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center z-0">
+                        <h2 className="text-3xl font-black text-white/30">{data.name}</h2>
+                    </div>
+                    <img src={imgSrc} className="absolute inset-0 w-full h-full img-body-focus transition-transform duration-500 group-hover:scale-105 z-10" alt={data.name} referrerPolicy="no-referrer" onError={handleError} />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/10 z-10"></div>
+                    {streak > 1 && <div className="absolute top-6 right-6 bg-black/80 text-white px-3 py-1 rounded-full text-sm font-bold flex items-center gap-1 border border-white/20 shadow-sm z-20"><Icon type="fire"/> {streak}</div>}
+                    {challengeType === 'nemesis' && (
+                        <div className="absolute top-6 left-6 flex flex-col items-start gap-1 z-20 animate-pulse">
+                            <div className="bg-red-600 text-white px-2 py-1 rounded text-xs font-black shadow-lg flex items-center gap-1"><Icon type="target"/> 宿敵</div>
+                            {matchedTags && matchedTags.slice(0, 2).map(tag => (<span key={tag} className="bg-gray-900/80 text-green-400 text-[10px] px-2 py-0.5 rounded border border-green-500/50">#{tag}</span>))}
+                        </div>
+                    )}
+                    {challengeType === 'chaos' && (
+                        <div className="absolute top-6 left-6 flex flex-col items-start gap-1 z-20 animate-bounce">
+                            <div className="bg-purple-600 text-white px-2 py-1 rounded text-xs font-black shadow-lg flex items-center gap-1 border border-white/30"><Icon type="chaos"/> 亂入</div>
+                        </div>
+                    )}
+                    <div className="absolute bottom-10 left-0 w-full text-center z-20 px-4">
+                        <span className="bg-white/20 px-3 py-1 rounded-full text-xs font-bold mb-3 inline-block backdrop-blur-md border border-white/20">{data.category}</span>
+                        <h2 className="text-3xl md:text-5xl font-black drop-shadow-2xl text-white tracking-tight">{data.name}</h2>
+                    </div>
+                    <div className="absolute inset-0 bg-white/10 hidden group-active:block transition-opacity z-30"></div>
+                </div>
+            );
+        };
+
+        function App() {
+            const [gameState, setGameState] = useState('welcome');
+            const [left, setLeft] = useState(null);
+            const [right, setRight] = useState(null);
+            const [leftStreak, setLeftStreak] = useState(0);
+            const [rightStreak, setRightStreak] = useState(0);
+            const [history, setHistory] = useState([]);
+            const [waitingQueue, setWaitingQueue] = useState([]);
+            const [eliminatedQueue, setEliminatedQueue] = useState([]);
+
+            const shuffle = (arr) => arr.sort(() => Math.random() - 0.5);
+
+            const initGame = () => {
+                const q = shuffle([...FULL_DB]);
+                const p1 = q.pop();
+                const p2 = q.pop();
+                setLeft(p1);
+                setRight(p2);
+                setWaitingQueue(q);
+                setEliminatedQueue([]);
+                setLeftStreak(1);
+                setRightStreak(1);
+                setHistory([]);
+                setGameState('playing');
+                playSound('click');
+            };
+
+            const findSmartChallenger = (winner, streak) => {
+                let currentQueue = [...waitingQueue];
+                if (currentQueue.length === 0) {
+                    currentQueue = shuffle([...eliminatedQueue]);
+                    setEliminatedQueue([]);
+                }
+                const huntChance = Math.min(0.2 + (streak - 1) * 0.1, 0.9);
+                const chaosChance = 0.3;
+                const triggerHunt = streak > 1 && Math.random() < huntChance;
+                const triggerChaos = Math.random() < chaosChance;
+                let candidate = null;
+                let challengeType = null;
+                let matchedTags = [];
+
+                if (triggerHunt && !triggerChaos) {
+                    const scoredCandidates = currentQueue.map(c => {
+                        const overlap = c.tags.filter(tag => winner.tags.includes(tag));
+                        return { ...c, score: overlap.length, matched: overlap };
+                    });
+                    scoredCandidates.sort((a, b) => b.score - a.score);
+                    if (scoredCandidates.length > 0 && scoredCandidates[0].score > 0) {
+                        const bestScore = scoredCandidates[0].score;
+                        const topTier = scoredCandidates.filter(c => c.score === bestScore);
+                        candidate = topTier[Math.floor(Math.random() * topTier.length)];
+                        challengeType = 'nemesis';
+                        matchedTags = candidate.matched;
+                    }
+                } else if (triggerChaos && streak > 2) {
+                    const scoredCandidates = currentQueue.map(c => {
+                        const overlap = c.tags.filter(tag => winner.tags.includes(tag));
+                        return { ...c, score: overlap.length };
+                    });
+                    scoredCandidates.sort((a, b) => a.score - b.score);
+                    const zeroTier = scoredCandidates.filter(c => c.score === 0);
+                    if (zeroTier.length > 0) candidate = zeroTier[Math.floor(Math.random() * zeroTier.length)];
+                    else candidate = currentQueue[currentQueue.length - 1];
+                    challengeType = 'chaos';
+                }
+                if (!candidate) {
+                    candidate = currentQueue.pop(); 
+                    challengeType = null;
+                } else {
+                    currentQueue = currentQueue.filter(c => c.id !== candidate.id);
+                }
+                setWaitingQueue(currentQueue);
+                if(challengeType === 'nemesis') playSound('match');
+                if(challengeType === 'chaos') playSound('chaos');
+                return { candidate, challengeType, matchedTags };
+            };
+
+            const nextRound = (winnerSide) => {
+                const winner = winnerSide === 'left' ? left : right;
+                const loser = winnerSide === 'left' ? right : left;
+                const currentStreak = winnerSide === 'left' ? leftStreak : rightStreak;
+                const newStreak = currentStreak + 1;
+                setHistory(prev => [{ winner, loser, streak: newStreak }, ...prev]);
+                setEliminatedQueue(prev => [...prev, loser]);
+                const { candidate, challengeType, matchedTags } = findSmartChallenger(winner, newStreak);
+                const challengerData = { ...candidate, challengeType, matchedTags };
+                if (winnerSide === 'left') {
+                    setLeftStreak(newStreak);
+                    setRightStreak(1);
+                    setRight(challengerData);
+                } else {
+                    setRightStreak(newStreak);
+                    setLeftStreak(1);
+                    setLeft(challengerData);
+                }
+            };
+
+            if (gameState === 'history') {
+                return (
+                    <div className="h-screen bg-gray-900 flex flex-col text-white">
+                        <header className="p-4 bg-gray-800 flex justify-between items-center shadow-md">
+                            <h2 className="text-xl font-bold flex items-center gap-2"><Icon type="trophy"/> 歷史戰績</h2>
+                            <button onClick={() => setGameState('playing')} className="px-4 py-2 bg-white text-black rounded font-bold text-sm">返回</button>
+                        </header>
+                        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                            {history.length === 0 ? <p className="text-gray-500 text-center mt-10">暫無戰績</p> : 
+                                history.map((rec, idx) => (
+                                    <div key={idx} className="bg-gray-800 p-3 rounded flex items-center justify-between border border-gray-700">
+                                        <div className="flex items-center gap-3">
+                                            <div className="font-bold">{rec.winner.name}</div>
+                                            <div className="text-xs text-gray-400">擊敗 {rec.loser.name}</div>
+                                        </div>
+                                        {rec.streak > 1 && <div className="text-yellow-500 font-bold text-sm">{rec.streak} 連勝</div>}
+                                    </div>
+                                ))
+                            }
+                        </div>
+                    </div>
+                );
+            }
+
+            if (gameState === 'welcome') {
+                return (
+                    <div className="h-screen flex flex-col items-center justify-center bg-gray-900 text-center p-4 relative overflow-hidden">
+                        <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1492684223066-81342ee5ff30?q=80&w=2070&auto=format&fit=crop')] bg-cover opacity-20 filter blur-sm"></div>
+                        <h1 className="text-6xl md:text-9xl font-black mb-4 text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 via-orange-500 to-red-600 drop-shadow-2xl italic transform -skew-x-12 relative z-10">
+                            女神擂台
+                        </h1>
+                        <div className="relative z-10 text-xl text-white font-bold mb-8 bg-black/50 px-6 py-2 rounded-full border border-yellow-500/50 backdrop-blur-md inline-block">
+                            V8.1 <span className="text-yellow-400">電腦除錯版</span>
+                        </div>
+                        <div className="text-gray-400 text-sm mb-8 max-w-md mx-auto relative z-10">
+                            已修復 VS Code 本地開啟問題
+                        </div>
+                        <button onClick={initGame} className="relative z-10 px-10 py-5 bg-white text-black font-black text-2xl rounded-full hover:scale-105 transition-transform shadow-[0_0_30px_rgba(255,255,255,0.4)]">
+                            FIGHT!
+                        </button>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="fixed inset-0 flex flex-col md:flex-row bg-black">
+                    <div className="absolute top-0 left-0 w-full p-4 flex justify-between z-20 pointer-events-none">
+                        <div className="bg-black/60 px-4 py-2 rounded-full text-xs text-gray-300 backdrop-blur-md border border-white/10 pointer-events-auto">
+                            生存者: <span className="text-white font-bold">{waitingQueue.length}</span>
+                        </div>
+                        <div className="flex gap-2 pointer-events-auto">
+                            <button onClick={() => confirm('重置遊戲？') && initGame()} className="p-2 bg-black/60 rounded-full text-white border border-white/20 hover:bg-white/20"><Icon type="restart"/></button>
+                            <button onClick={() => setGameState('history')} className="p-2 bg-black/60 rounded-full text-white border border-white/20 hover:bg-white/20"><Icon type="trophy"/></button>
+                        </div>
+                    </div>
+                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none">
+                        <div className="w-12 h-12 md:w-20 md:h-20 bg-black/50 border-2 border-white/30 rounded-full flex items-center justify-center text-lg md:text-2xl font-black italic text-white -translate-y-4 md:translate-y-0 backdrop-blur-sm">VS</div>
+                    </div>
+                    {left && <Card data={left} streak={leftStreak} challengeType={left.challengeType} matchedTags={left.matchedTags} onClick={() => nextRound('left')} />}
+                    {right && <Card data={right} streak={rightStreak} challengeType={right.challengeType} matchedTags={right.matchedTags} onClick={() => nextRound('right')} />}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
